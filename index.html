@@ -172,7 +172,7 @@
   <div class="container">
     <header>
       <h1>专业八字细盘</h1>
-      <p>全能专业版 v7 · 圆盘 · 五维 · 合盘深度 · 专业导出 · 神煞全集 · 六亲 · 大运流年十神 · 流月 · 合盘 · AI解读</p>
+      <p>全能专业版 v8 · 八字+紫微同时排盘 · 十二宫图 · 三方四正连线 · 大限流年高亮 · 格局提示 · 统一AI解读</p>
       <div class="badge">lunar-javascript 内核 · 完全本地 · 隐私安全</div>
     </header>
 
@@ -291,15 +291,6 @@
         </div>
       </div>
 
-      <!-- 6. 十二宫位图 -->
-      <div class="card result-section" id="secPan">
-        <div class="card-title">十二宫位图（命宫布局 · 古典排法）</div>
-        <div id="palaceGrid" class="palace-grid-wrap"></div>
-        <div style="font-size:0.76rem;color:var(--muted);margin-top:8px;line-height:1.5;">
-          按《三命通会》《渊海子平》等传统：从命宫起逆时针排十二宫。寅为正月起点。命宫、身宫已标注。中心为四柱。此图便于看六亲宫位与流年引动。
-        </div>
-      </div>
-
       <!-- 7. 六亲宫位 -->
       <div class="card result-section" id="secLiuqin">
         <div class="card-title">六亲宫位详解</div>
@@ -370,12 +361,24 @@
         <canvas id="waveChart" class="wave-canvas" width="600" height="120"></canvas>
       </div>
 
+      <!-- 6. 十二宫位图（移到紫微星盘上方） -->
+      <div class="card result-section" id="secPan">
+        <div class="card-title">十二宫位图（命宫布局 · 古典排法）</div>
+        <div id="palaceGrid" class="palace-grid-wrap"></div>
+        <div style="font-size:0.76rem;color:var(--muted);margin-top:8px;line-height:1.5;">
+          按《三命通会》《渊海子平》等传统：从命宫起逆时针排十二宫。寅为正月起点。命宫、身宫已标注。中心为四柱。此图便于看六亲宫位与流年引动。
+        </div>
+      </div>
+
+      <!-- 紫微斗数星盘容器（排盘后动态插入） -->
+      <div id="ziweiResult" class="result-section" style="display:none;"></div>
+
       <!-- 18. AI -->
       <div class="card result-section" id="secAI">
         <div class="card-title">AI 深度解读（复制提示词到 Grok / ChatGPT）</div>
         <div class="ai-box" id="aiBox">
-          <p style="font-size:0.85rem;margin-bottom:8px;">点击下方按钮复制专业提示词，粘贴到 AI 即可获得详细命理报告。</p>
-          <button class="btn-ai" style="width:100%;" onclick="copyAIPrompt()">一键复制 AI 解读提示词</button>
+          <p style="font-size:0.85rem;margin-bottom:8px;">点击下方按钮复制完整提示词（含八字 + 紫微全盘信息），粘贴到 Grok / ChatGPT / Claude 即可获得综合分析。</p>
+          <button class="btn-ai" style="width:100%;" onclick="copyAIPrompt()">一键复制完整 AI 解读提示词（八字+紫微）</button>
         </div>
       </div>
 
@@ -2158,6 +2161,12 @@
         document.getElementById('btnPrint').style.display = 'inline-block';
         document.getElementById('btnAI').style.display = 'inline-block';
         document.getElementById('hepanResult').style.display = 'none';
+
+        // 同时排紫微斗数
+        try {
+          doZiweiFromPaipan(name, gender === 1 ? '男' : '女', year, month, day, hour, minute);
+        } catch (ze) { console.warn('紫微排盘跳过', ze); }
+
         document.getElementById('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
       } catch (e) {
@@ -2330,9 +2339,13 @@
     }
 
     function copyAIPrompt() {
-      if (!lastAIPrompt) { alert('请先排盘'); return; }
-      navigator.clipboard.writeText(lastAIPrompt).then(() => alert('AI解读提示词已复制！\n请粘贴到 Grok / ChatGPT / Claude 等获得详细报告。')).catch(() => {
-        const ta = document.createElement('textarea'); ta.value = lastAIPrompt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); alert('已复制AI提示词！');
+      if (!lastAIPrompt && !ziweiAIText) { alert('请先排盘'); return; }
+      let full = '';
+      if (lastAIPrompt) full += '========== 八字部分 ==========\n' + lastAIPrompt + '\n\n';
+      if (ziweiAIText) full += '========== 紫微斗数部分 ==========\n' + ziweiAIText;
+      if (!full) full = lastAIPrompt || ziweiAIText || '';
+      navigator.clipboard.writeText(full).then(() => alert('完整 AI 提示词（八字+紫微）已复制！\n请粘贴到 Grok / ChatGPT / Claude 等获得综合报告。')).catch(() => {
+        const ta = document.createElement('textarea'); ta.value = full; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); alert('已复制完整AI提示词！');
       });
     }
 
@@ -2392,6 +2405,18 @@
 
     // 桃花相关
     const TAOHUA = ['红鸾','天喜','咸池','天姚','沐浴'];
+
+
+    function doZiweiFromPaipan(name, genderStr, year, month, day, hour, minute) {
+      if (typeof iztro === 'undefined' || !iztro.astro) return;
+      const timeIndex = Math.floor((hour + 1) % 24 / 2);
+      const dateStr = year + '-' + String(month).padStart(2,'0') + '-' + String(day).padStart(2,'0');
+      ziweiChart = iztro.astro.bySolar(dateStr, timeIndex, genderStr);
+      ziweiPalaces = ziweiChart.palaces || [];
+      renderZiweiChart(name, genderStr, dateStr, hour, minute);
+      const box = document.getElementById('ziweiResult');
+      if (box) box.style.display = '';
+    }
 
     function doZiwei() {
       try {
@@ -2468,21 +2493,43 @@
             return t;
           }).join('<br>');
         }
-        const minor = (p.minorStars || []).concat(p.adjectiveStars || []).map(s => s.name).join(' ');
+        // 分类辅星
+        const minors = (p.minorStars || []).concat(p.adjectiveStars || []);
+        const sha = minors.filter(s => ['擎羊','陀罗','火星','铃星','地空','地劫'].includes(s.name)).map(s=>s.name);
+        const tao = minors.filter(s => ['红鸾','天喜','咸池','天姚'].includes(s.name)).map(s=>s.name);
+        const other = minors.filter(s => !sha.includes(s.name) && !tao.includes(s.name)).map(s=>s.name);
+        let minorHtml = '';
+        if (other.length) minorHtml += '<div style="color:#a78bfa">' + other.slice(0,6).join(' ') + '</div>';
+        if (sha.length) minorHtml += '<div style="color:#f87171">煞：' + sha.join(' ') + '</div>';
+        if (tao.length) minorHtml += '<div style="color:#f472b6">桃：' + tao.join(' ') + '</div>';
+
         let daXian = '';
-        if (p.decadal && p.decadal.range) daXian = p.decadal.range[0] + '-' + p.decadal.range[1] + '岁';
+        let liuNianAges = '';
+        let xiaoXian = '';
+        if (p.decadal && p.decadal.range) {
+          const start = p.decadal.range[0], end = p.decadal.range[1];
+          daXian = start + '-' + end + '岁';
+          // 流年年龄（该大限内每12年一次）
+          const ages = [];
+          for (let a = start; a <= end; a += 12) ages.push(a);
+          liuNianAges = ages.slice(0,4).join(',') ;
+          // 小限近似（大限中间偏后）
+          xiaoXian = Math.floor((start+end)/2) + '~' + (Math.floor((start+end)/2)+9);
+        }
         const csIdx = (p.index || 0) % 12;
         const cs = CHANG_SHENG[csIdx] || '';
         const bs = BO_SHI[(p.index || 0) % 12] || '';
 
-        const extraClass = (isShen ? ' shen-palace' : '') + (isLiuNian ? ' liunian-palace' : '');
+        const isDaXian = p.decadal && p.decadal.range && currentLiuNianYear >= 1990 && (p.decadal.range[0] <= 40 && p.decadal.range[1] >= 20);
+        const extraClass = (isShen ? ' shen-palace' : '') + (isLiuNian ? ' liunian-palace' : '') + (isDaXian ? ' daxian-current' : '');
         const shenMark = isShen ? '<span class="shen-mark">身</span>' : '';
         const lnMark = isLiuNian ? '<span class="ln-mark">流年</span>' : '';
 
         return `<div class="palace${extraClass}" data-zhi="${zhi}" onclick="showPalaceDetail('${zhi}')">
           <div class="p-name">${p.name || ''}${shenMark}${lnMark}<span class="p-zhi">${gan}${zhi}</span></div>
           <div class="p-major">${majorHtml}</div>
-          <div class="p-minor">${minor}</div>
+          <div class="p-minor">${minorHtml}</div>
+          <div class="p-ages" style="font-size:0.58rem;color:#60a5fa;margin-top:2px;">流年:${liuNianAges||'-'} 小限:${xiaoXian||'-'}</div>
           <div class="p-daxian">${daXian}</div>
           <div class="p-cs">${cs} / ${bs}</div>
         </div>`;
@@ -2498,9 +2545,13 @@
               <div class="c-info">${dateStr} ${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}</div>
               <div class="c-info">五行局：${chart.fiveElementsClass || '-'}</div>
               <div class="c-info">命主：${chart.soul || '-'} · 身主：${chart.body || '-'}</div>
+              <div class="c-info" style="font-size:0.7rem;color:#aaa;margin-top:4px;">本命四化已标 · 流年高亮中</div>
               <div style="margin-top:8px;">
                 <label style="font-size:0.7rem;color:#888;">流年年份：</label>
                 <input type="number" id="liuNianYear" value="${currentLiuNianYear}" style="width:70px;background:#0f1219;border:1px solid #3a4155;color:#fff;border-radius:4px;padding:2px 4px;font-size:0.75rem;" onchange="changeLiuNianYear(this.value)">
+              </div>
+              <div style="margin-top:6px;">
+                <label style="font-size:0.7rem;color:#888;"><input type="checkbox" id="toggleLines" ${showLines?'checked':''} onchange="toggleSanFangLines(this.checked)"> 显示三方四正连线</label>
               </div>
             </div>`;
           }
@@ -2509,6 +2560,20 @@
         gridHtml += renderPalace(zhi);
       });
       gridHtml += '</div>';
+      // 方位标注
+      gridHtml += '<div style="display:flex;justify-content:space-between;font-size:0.65rem;color:#666;margin:4px 0 2px;padding:0 8px;"><span>正南</span><span>西南</span><span>正西</span><span>西北</span></div>';
+      // 底部时间表（起限 + 流年示例）
+      let bottom = '<div style="margin-top:10px;font-size:0.7rem;color:#ccc;overflow-x:auto;">';
+      bottom += '<table style="width:100%;border-collapse:collapse;text-align:center;"><tr style="background:#1a1f2e;"><th style="padding:4px;border:1px solid #333;">起限</th>';
+      palaces.forEach(pp => {
+        if (pp.decadal && pp.decadal.range) bottom += '<td style="padding:3px;border:1px solid #333;">' + pp.decadal.range[0] + '-' + pp.decadal.range[1] + '</td>';
+      });
+      bottom += '</tr><tr><th style="padding:4px;border:1px solid #333;">流年</th>';
+      for (let y = currentLiuNianYear - 2; y <= currentLiuNianYear + 9; y++) {
+        bottom += '<td style="padding:3px;border:1px solid #333;">' + y + '</td>';
+      }
+      bottom += '</tr></table></div>';
+      gridHtml += bottom;
 
       // SVG 三方四正连线（简单示意）
 
@@ -2582,14 +2647,27 @@
       analysis += taoText.length ? taoText.join('；') + '。' : '桃花星不明显。';
       analysis += '</div>';
 
-      // 格局
+      // 格局（扩充）
       analysis += `<div style="margin-bottom:10px;"><strong style="color:#d4af37;">格局提示</strong><br>`;
       let geju = [];
       const allMajor = palaces.flatMap(p => p.majorStars || []);
-      if (allMajor.some(s => s.name === '紫微') && allMajor.some(s => s.name === '天府')) geju.push('紫府相关');
-      if (['七杀','破军','贪狼'].every(n => allMajor.some(s => s.name === n))) geju.push('杀破狼倾向');
-      if (allMajor.some(s => s.name === '天机') && allMajor.some(s => s.name === '太阴')) geju.push('机月相关');
-      analysis += geju.length ? geju.join('；') + '。需细审庙旺会照。' : '普通命局。';
+      const allMinor = palaces.flatMap(p => (p.minorStars || []).concat(p.adjectiveStars || []));
+      const has = (name) => allMajor.some(s => s.name === name) || allMinor.some(s => s.name === name);
+      const hasMajor = (name) => allMajor.some(s => s.name === name);
+
+      if (hasMajor('紫微') && hasMajor('天府')) geju.push('紫府相关');
+      if (['七杀','破军','贪狼'].every(n => hasMajor(n))) geju.push('杀破狼');
+      if (['天机','太阴','天同','天梁'].every(n => hasMajor(n))) geju.push('机月同梁');
+      else if (hasMajor('天机') && hasMajor('太阴')) geju.push('机月相关');
+      if (has('擎羊') && has('陀罗')) geju.push('羊陀夹相关');
+      if (has('火星') && has('铃星')) geju.push('火铃夹相关');
+      if (has('地空') && has('地劫')) geju.push('空劫夹相关');
+      if (hasMajor('武曲') && hasMajor('贪狼')) geju.push('武贪相关');
+      if (hasMajor('太阳') && hasMajor('太阴')) geju.push('日月相关');
+      if (hasMajor('紫微') && hasMajor('七杀')) geju.push('紫杀相关');
+      if (hasMajor('天同') && hasMajor('天梁')) geju.push('同梁相关');
+
+      analysis += geju.length ? geju.join('；') + '。需结合庙旺、会照、四化细审。' : '普通命局，无显著特殊格局。';
       analysis += '</div>';
 
       // 专项
@@ -2603,13 +2681,8 @@
 
       analysis += '</div>';
 
-      // AI 深度解读区（最下面）
+      // 生成紫微 AI 文本（供底部统一复制使用）
       ziweiAIText = buildZiweiAIPrompt(name, gender, dateStr, hour, minute, chart, palaces, mingPalace, currentLiuNianYear, yearGan, liuNianSihua);
-      analysis += `<div class="card" style="margin-top:14px;"><div class="card-title">AI 深度解读</div>
-        <div style="font-size:0.85rem;color:var(--muted);margin-bottom:8px;">复制以下提示词到 Grok / ChatGPT / Claude 获取详细报告（含紫微全盘信息）</div>
-        <textarea id="ziweiAIPrompt" readonly style="width:100%;height:180px;background:#0f1219;border:1px solid #3a4155;color:#e8e4d9;border-radius:8px;padding:10px;font-size:0.8rem;line-height:1.5;">${ziweiAIText.replace(/</g,'<')}</textarea>
-        <button class="export-btn" style="margin-top:8px;" onclick="copyZiweiAI()">复制紫微 AI 提示词</button>
-      </div>`;
 
       // 样式
       if (!document.getElementById('ziweiStyle')) {
@@ -2619,8 +2692,9 @@
           .ziwei-grid { display:grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(115px, auto); gap:4px; font-size:0.72rem; position:relative; }
           .palace { border:1px solid #3a4155; border-radius:6px; padding:5px 4px; background:#12161f; position:relative; min-height:115px; cursor:pointer; transition:border-color .2s; }
           .palace:hover { border-color:#d4af37; }
-          .palace.shen-palace { border:2px solid #f59e0b; }
-          .palace.liunian-palace { border:2px solid #ef4444; background:#1a1215; }
+          .palace.shen-palace { border:2px solid #f59e0b; box-shadow:0 0 0 1px #f59e0b; }
+          .palace.liunian-palace { border:2px solid #ef4444; background:#1a1215; box-shadow:0 0 8px rgba(239,68,68,0.4); }
+          .palace.daxian-current { border:2px solid #60a5fa; background:#121a24; }
           .palace.empty { background:transparent; border:none; }
           .p-name { font-weight:600; color:#d4af37; display:flex; justify-content:space-between; align-items:center; font-size:0.74rem; }
           .p-zhi { color:#8b8795; font-size:0.7rem; }
@@ -2629,11 +2703,11 @@
           .p-daxian { position:absolute; bottom:16px; right:4px; color:#60a5fa; font-size:0.62rem; }
           .p-cs { position:absolute; bottom:2px; left:4px; color:#888; font-size:0.58rem; }
           .br { color:#888; font-size:0.6rem; }
-          .sihua { font-size:0.65rem; margin-left:2px; padding:1px 4px; border-radius:3px; font-weight:600; }
-          .sihua-禄 { background:#22c55e; color:#000; }
-          .sihua-权 { background:#3b82f6; color:#fff; }
-          .sihua-科 { background:#a855f7; color:#fff; }
-          .sihua-忌 { background:#ef4444; color:#fff; }
+          .sihua { font-size:0.62rem; margin-left:2px; padding:1px 5px; border-radius:4px; font-weight:700; display:inline-block; }
+          .sihua-禄 { background:#16a34a; color:#fff; }
+          .sihua-权 { background:#2563eb; color:#fff; }
+          .sihua-科 { background:#9333ea; color:#fff; }
+          .sihua-忌 { background:#dc2626; color:#fff; }
           .shen-mark { background:#f59e0b; color:#000; font-size:0.6rem; padding:0 3px; border-radius:2px; margin-left:3px; }
           .ln-mark { background:#ef4444; color:#fff; font-size:0.6rem; padding:0 3px; border-radius:2px; margin-left:3px; }
           .ziwei-center { grid-column: 2 / 4; grid-row: 2 / 4; background:#0c1018; border:1px solid #3a4155; border-radius:8px; padding:10px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; }
@@ -2645,12 +2719,9 @@
       }
 
       let ziweiBox = document.getElementById('ziweiResult');
-      if (!ziweiBox) {
-        ziweiBox = document.createElement('div');
-        ziweiBox.id = 'ziweiResult';
-        document.getElementById('result').appendChild(ziweiBox);
-      }
-      ziweiBox.innerHTML = '<div class="card" style="position:relative;"><div class="card-title">紫微斗数星盘 <button class="export-btn" onclick="exportZiweiImage()">导出图片</button></div>' + gridHtml + '<div style="margin-top:6px;font-size:0.72rem;color:#888;">* 身宫橙框 · 流年红框 · 空宫借对宫 · 点击宫位查看详情与大限四化 · 仅供学习参考</div></div>' + analysis;
+      if (!ziweiBox) return;
+      ziweiBox.innerHTML = '<div class="card" style="position:relative;"><div class="card-title">紫微斗数星盘 <button class="export-btn" onclick="exportZiweiImage()">导出图片</button></div>' + gridHtml + '<div style="margin-top:6px;font-size:0.72rem;color:#888;">* 身宫橙框 · 流年红框 · 空宫借对宫 · 点击宫位查看详情 · 三方四正连线已绘制 · 仅供学习参考</div></div>' + analysis;
+      ziweiBox.style.display = '';
       document.getElementById('result').classList.remove('hidden');
       document.getElementById('result').scrollIntoView({ behavior: 'smooth' });
     }
@@ -2753,25 +2824,48 @@
     function showPalaceDetail(zhi) {
       const p = ziweiPalaces.find(x => x.earthlyBranch === zhi);
       if (!p) return;
-      let msg = '【' + p.name + ' · ' + (p.heavenlyStem||'') + zhi + '】\n';
+      let html = '<div style="max-width:420px;background:#161a24;border:1px solid #d4af37;border-radius:10px;padding:14px;color:#e8e4d9;font-size:0.85rem;line-height:1.55;">';
+      html += '<div style="font-weight:700;color:#d4af37;margin-bottom:8px;font-size:1rem;">' + p.name + ' · ' + (p.heavenlyStem||'') + zhi + '</div>';
       const majors = (p.majorStars || []).map(s => s.name + (s.brightness?'('+s.brightness+')':'') + (s.mutagen?'【'+s.mutagen+'】':'')).join('、') || '空宫';
-      msg += '主星：' + majors + '\n';
+      html += '<div><strong>主星：</strong>' + majors + '</div>';
       const minors = (p.minorStars || []).concat(p.adjectiveStars || []).map(s => s.name).join('、');
-      if (minors) msg += '辅煞：' + minors + '\n';
+      if (minors) html += '<div><strong>辅煞杂曜：</strong>' + minors + '</div>';
       if (p.decadal && p.decadal.range) {
-        msg += '大限：' + p.decadal.range[0] + '-' + p.decadal.range[1] + '岁\n';
-        // 大限四化（按大限天干）
+        html += '<div><strong>大限：</strong>' + p.decadal.range[0] + '-' + p.decadal.range[1] + '岁</div>';
         const dxGan = p.decadal.heavenlyStem || '';
         if (dxGan && SIHUA_TABLE[dxGan]) {
           const dx = SIHUA_TABLE[dxGan];
-          msg += '大限四化（' + dxGan + '）：禄' + dx.禄 + ' 权' + dx.权 + ' 科' + dx.科 + ' 忌' + dx.忌 + '\n';
+          html += '<div><strong>大限四化（' + dxGan + '）：</strong>禄' + dx.禄 + ' 权' + dx.权 + ' 科' + dx.科 + ' 忌' + dx.忌 + '</div>';
         }
       }
-      // 简单断语
+      // 对宫
+      const oppZhi = ZHI_ORDER[(ZHI_ORDER.indexOf(p.earthlyBranch)+6)%12];
+      const opp = ziweiPalaces.find(x => x.earthlyBranch === oppZhi);
+      if (opp) html += '<div><strong>对宫：</strong>' + opp.name + '（' + ((opp.majorStars||[]).map(s=>s.name).join('、')||'空') + '）</div>';
+      // 三方
+      const sf = ['命宫','财帛','官禄','迁移'].filter(n => n !== p.name);
+      html += '<div style="margin-top:6px;font-size:0.8rem;color:#aaa;">三方四正参考：' + sf.join('、') + '</div>';
       if (p.majorStars && p.majorStars[0] && NI_DUANYU[p.majorStars[0].name]) {
-        msg += '参考：' + NI_DUANYU[p.majorStars[0].name];
+        html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #3a4155;color:#c9b896;"><strong>参考断语：</strong>' + NI_DUANYU[p.majorStars[0].name] + '</div>';
       }
-      alert(msg);
+      html += '<div style="text-align:right;margin-top:12px;"><button onclick="closePalaceModal()" style="background:#d4af37;color:#111;border:none;padding:4px 14px;border-radius:6px;cursor:pointer;font-size:0.8rem;">关闭</button></div>';
+      html += '</div>';
+
+      let modal = document.getElementById('palaceModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'palaceModal';
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+        modal.onclick = (e) => { if (e.target === modal) closePalaceModal(); };
+        document.body.appendChild(modal);
+      }
+      modal.innerHTML = html;
+      modal.style.display = 'flex';
+    }
+
+    function closePalaceModal() {
+      const m = document.getElementById('palaceModal');
+      if (m) m.style.display = 'none';
     }
 
     function exportZiweiImage() {
@@ -2798,8 +2892,18 @@
     }
 
 
+
+    let showLines = true;
+    function toggleSanFangLines(on) {
+      showLines = !!on;
+      const svg = document.getElementById('sfLines');
+      if (svg) svg.style.display = showLines ? '' : 'none';
+      if (showLines) drawSanFangLines();
+    }
+
     function drawSanFangLines() {
       setTimeout(() => {
+        if (!showLines) return;
         const grid = document.getElementById('ziweiGrid');
         if (!grid) return;
         // 确保 grid 是 relative
